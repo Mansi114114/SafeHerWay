@@ -39,6 +39,8 @@ from app.features import build_feature_row
 from app.geo import area_code_for_point, haversine_km
 from app.model import SafetyModel, load_model
 
+IST = timezone(timedelta(hours=5, minutes=30))  # Delhi local time
+
 log = logging.getLogger(__name__)
 
 # Columns a caller may override per segment with their own observation.
@@ -205,6 +207,7 @@ class SafeRouteService:
         spatial indices answer a route's worth of queries about as cheaply as
         a single one.
         """
+        when = when.astimezone(IST) if when.tzinfo else when.replace(tzinfo=IST)
         lats = np.array([s.point.lat for s in segments], dtype=float)
         lons = np.array([s.point.lon for s in segments], dtype=float)
         measured = measure_points(self.data, lats, lons)
