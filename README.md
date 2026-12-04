@@ -20,6 +20,31 @@ check-ins — no account needed on either end. See [below](#smart-escort-mode).
 
 ---
 
+## Live demo
+
+- **Web app:** https://safe-her-way-ebon.vercel.app
+- **Backend health and provenance:** `https://safeherway-api.onrender.com/health`
+
+What the deployed build reports about itself (`/health`, 4 Dec 2026):
+
+| Item | Value |
+| --- | --- |
+| Feature source | `openstreetmap` (snapshot 2026-09-13) — not the synthetic stand-in |
+| Grid | 1,600 cells, 592 with mapped OSM data |
+| Points of interest | 172 metro, 1,331 bus stops, 732 hospitals/clinics, 125 police stations |
+| District crime data | not configured (the model uses measured OSM quantities only) |
+| Model | v0.2.0, 16 features, trained at build time on Render (2026-12-04) |
+| Test accuracy | 0.802 |
+| Calibration | sigmoid (chosen on log loss), expected calibration error 0.022 |
+| Weather / traffic | Open-Meteo / OSRM demo (a congestion proxy, not live traffic) |
+
+`train_model.py` runs on every Render build, so the deployed model's numbers
+are regenerated each time. `/health` is the source of truth for the live
+model; `artifacts/model_card.md` documents the training run that was
+committed, and its figures can differ slightly from the live build.
+
+---
+
 ## Quick start
 
 ```bash
@@ -32,7 +57,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 # --- Web app (React) ---
 cd web
 npm install
-cp .env.example .env.local    # add your OpenRouteService key
+cp .env.example .env.local    # add your HeiGIT routing API key
 npm run dev                   # then open http://localhost:5173
 ```
 
@@ -59,7 +84,7 @@ one is in use; a synthetic run can never be mistaken for a real one.
 | Footpath provision | OSM | `highway=footway\|pedestrian\|path\|steps` length per km² |
 | Surrounding activity | OSM | shop and civic-amenity density within 400 m, as a **footfall proxy** |
 | Distance to help | OSM | true nearest `station=subway`, `highway=bus_stop`, `amenity=hospital\|clinic`, `amenity=police` |
-| Time of day | — | a smooth, hand-specified 24 h risk curve, quoted directly in explanations |
+| Time of day | — | a smooth, hand-specified 24 h risk curve, quoted directly in explanations; evaluated in Delhi local time (IST, UTC+5:30) |
 | Weather | Open-Meteo | live, keyless; capped at ±0.10 on the score |
 | Traffic | OSRM demo | congestion *estimate*, not live traffic; capped at ±0.07 |
 | Community reports | this app | per-area exponential moving average over submitted audits |
@@ -258,7 +283,7 @@ running in-process, which doubles as an API smoke test.
 
 Three screens: a landing page at `/`, the planner at `/plan`, and **My routes**
 at `/routes`. Routes can be planned **on foot, by bike, or by cab/car** — each
-uses the matching OpenRouteService profile; the safety score describes the
+uses the matching HeiGIT routing (openrouteservice) profile; the safety score describes the
 streets a route uses, so it applies whichever way you travel them.
 
 **My routes** keeps the walks you do often. Each saved route is re-scored for
@@ -297,8 +322,8 @@ then the page's own hostname on port 8000. That last default matters when the
 page is opened over a LAN or VM IP: a browser call to `127.0.0.1:8000` always
 means *the browser's own machine*, not wherever `uvicorn` is running.
 
-**Routing key.** Pedestrian routing uses OpenRouteService, which needs a free
-key. Put it in `web/.env.local` as `VITE_ORS_KEY`, or load the page once with
+**Routing key.** Pedestrian routing uses the HeiGIT API (`https://api.heigit.org/openrouteservice`),
+which needs an API key. Put it in `web/.env.local` as `VITE_ORS_KEY`, or load the page once with
 `?ors_key=YOUR_KEY` — handy on a phone.
 
 ---
@@ -383,7 +408,8 @@ Front-end variables live in `web/.env.local`:
 
 | Variable | Purpose |
 | --- | --- |
-| `VITE_ORS_KEY` | OpenRouteService key for pedestrian routing |
+| `VITE_ORS_KEY` | HeiGIT API key for pedestrian routing |
+| `VITE_ROUTING_BASE_URL` | Optional routing base URL (default `https://api.heigit.org/openrouteservice`) |
 | `VITE_API_BASE_URL` | Pin the backend instead of auto-detecting it |
 | `VITE_API_KEY` | Backend API key (defaults to `demo-key-123`) |
 
@@ -396,6 +422,13 @@ installs `requirements.txt`, runs `train_model.py` at build time, and starts
 `uvicorn` on Render's assigned `$PORT`, with `/health` wired up as the
 health check. Set `SAFEROUTE_API_KEYS` and `SAFEROUTE_CORS_ORIGINS` in the
 Render dashboard (marked `sync: false` in the blueprint on purpose).
+
+`train_model.py` refuses to train on the synthetic stand-in, so the
+OSM-derived tables must be present in the deployed repository at build time:
+`artifacts/grid_features.csv`, `poi_table.csv`, `osm_points.csv` and
+`osm_scaling.json` (about 700 KB together). The default `.gitignore` excludes
+`artifacts/`, so these files need explicit exceptions to be committed. The
+raw Overpass cache and the model file stay out of Git.
 
 The web app deploys to [Vercel](https://vercel.com) as a static build
 (`web/vercel.json` rewrites every path to `index.html`, which client-side
@@ -414,6 +447,11 @@ Vercel's project environment variables.
 - **The traffic signal is an estimate.** OSRM's public demo carries no live
   traffic layer; it captures road-type and route-shape effects, not today's
   congestion. Swapping in a real traffic API means changing one function.
+  The "Live" badge in the app means the call succeeded, not that the figure
+  is real-time traffic.
+- **Weather can be unavailable.** If Open-Meteo does not answer within the
+  timeout, the app shows Weather as *Unavailable* and applies no adjustment;
+  the score still comes back, built from the OSM features and time of day.
 - **The grid is not administrative wards.** ~1.2 × 1.4 km cells are a
   convenience, not a civic boundary.
 - **Labels are bootstrapped**, as described above. This is the big one.
