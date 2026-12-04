@@ -3,7 +3,7 @@
 import { ORS_KEY, ROUTE_OPTIONS, modeById } from "./config.js";
 
 const routeUrl = (mode) =>
-  `https://api.openrouteservice.org/v2/directions/${modeById(mode).profile}/geojson`;
+   `https://api.heigit.org/openrouteservice/v2/directions/${modeById(mode).profile}/geojson`
 
 export class RoutingError extends Error {
   constructor(message) {
